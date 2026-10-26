@@ -4,13 +4,17 @@
   "description": "Misc windows API wrappers",
   "main": "index.js",
   "dependencies": {
-    "nan": "^2.18.0",
+    "nan": "^2.23.0",
     "node-gyp-build": "^4.4.0"
   },
   "scripts": {
     "eslint": "eslint index.js",
     "test": "node node_modules/mocha/bin/mocha test",
-    "install": "node-gyp-build"
+    "install": "node-gyp-build",
+    "build:native": "node scripts/build-native.js",
+    "build:node24": "node scripts/build-native.js 24.16.0",
+    "test:build": "node --test test/native/build.test.js",
+    "test:prebuild": "node test/native/smoke.js"
   },
   "os": [
     "win32"
@@ -19,7 +23,8 @@
   "devDependencies": {
     "eslint-plugin-ivs": "^1.0.7",
     "expect.js": "^0.3.1",
-    "mocha": "^2.4.5"
+    "mocha": "^2.4.5",
+    "node-gyp": "^10.3.1"
   },
   "directories": {
     "test": "test"

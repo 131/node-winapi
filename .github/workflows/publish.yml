@@ -2,110 +2,80 @@ name: publish
 
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  publish:
-    runs-on: windows-2022
+  windows:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/native.yml
 
+  publish:
+    needs: windows
+    runs-on: windows-2022
     defaults:
       run:
-        shell: msys2 {0}
-
+        shell: pwsh
     steps:
-      - uses: msys2/setup-msys2@v2
-        with:
-          path-type: inherit
-          install: rsync
-
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
-          node-version: '16.x'
+          node-version: '24.16.0'
+          architecture: x64
           registry-url: 'https://registry.npmjs.org'
-
-      - uses: actions/setup-python@v5
-        id: python
-        with:
-          python-version: '3.11'
-
-      - run: npm install
-      - run: npm ls
-      - run: npm install -g nw-gyp prebuildify node-gyp@9
-
-      - name: Installer Python 2.7 pour nw-gyp
-        shell: pwsh
-        run: |
-          choco install python2 -y --no-progress
-          if (!(Test-Path 'C:\Python27\python.exe')) {
-            throw 'Python 2.7 introuvable à C:\Python27\python.exe'
-          }
-
-      - run: powershell Install-WindowsFeature Net-Framework-Core
-
-      - name: Vérifier la version du tag
+      - name: Verify the tag version
         if: startsWith(github.ref, 'refs/tags/')
-        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
-
-      - name: Compiler
         run: |
-          cmd.exe /c "where node-gyp.cmd"
-          cmd.exe /c "C:\Python27\python.exe --version"
-          ./make --build --build-cs
-        env:
-          PYTHON: ${{ steps.python.outputs.python-path }}
-          npm_config_python: ${{ steps.python.outputs.python-path }}
-          MSYS2_ARG_CONV_EXCL: '*'
-
+          $version = node -p "require('./package.json').version"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($env:GITHUB_REF_NAME -ne "v$version") { throw "Tag does not match package.json version" }
+      - uses: actions/download-artifact@v4
+        with:
+          name: winapi-windows-x64-package
+          path: .
       - uses: 131/gh-actions/sign-binaries@v1
         with:
           files: WinAPI.exe
           signing-server: ${{ secrets.SIGNING_SERVER }}
-
-      - name: Vérifier la signature Authenticode
-        shell: pwsh
+      - name: Verify the Authenticode signature
         run: |
           $signature = Get-AuthenticodeSignature -FilePath WinAPI.exe
           if ($signature.Status -ne 'Valid') {
-            throw "Signature invalide : $($signature.Status) $($signature.StatusMessage)"
+            throw "Invalid signature: $($signature.Status) $($signature.StatusMessage)"
           }
-
-      - run: npm run test
-        env:
-          PREBUILDS_ONLY: '1'
-
-      - name: Déposer les binaires en artefact
-        uses: actions/upload-artifact@v4
+      - name: Repack and verify the signed npm package
+        id: package
+        run: |
+          New-Item -ItemType Directory -Force build/package | Out-Null
+          $pack = npm pack --json --ignore-scripts --pack-destination build/package | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $files = $pack[0].files.path
+          foreach ($required in @('binding.gyp', 'src/main.cc', 'WinAPI.exe', 'prebuilds/win32-x64/winapi.abi57.node', 'prebuilds/win32-x64/winapi.abi93.node', 'prebuilds/win32-x64/winapi.abi137.node')) {
+            if ($files -notcontains $required) { throw "Missing npm package file: $required" }
+          }
+          "archive=build/package/$($pack[0].filename)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+      - uses: actions/upload-artifact@v4
         with:
           name: winapi-signed
           path: |
             WinAPI.exe
             prebuilds/
+            build/package/*.tgz
           if-no-files-found: error
           retention-days: 14
-
-      - name: Vérifier le contenu du paquet npm
-        run: npm pack --dry-run
-
-      - name: Publier sur npm
+      - name: Publish the verified signed npm package
         if: startsWith(github.ref, 'refs/tags/')
-        shell: cmd
-        run: npm publish
+        run: npm publish "${{ steps.package.outputs.archive }}"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-
-      - name: Préparer les binaires de la release
+      - name: Prepare the release prebuild archive
         if: startsWith(github.ref, 'refs/tags/')
-        shell: pwsh
         run: Compress-Archive -Path prebuilds -DestinationPath winapi-prebuilds-windows.zip -Force
-
-      - name: Publier les binaires de la release
+      - name: Publish the release executable
         if: startsWith(github.ref, 'refs/tags/')
         uses: svenstaro/upload-release-action@v2
         with:
@@ -113,8 +83,7 @@ jobs:
           file: WinAPI.exe
           tag: ${{ github.ref }}
           overwrite: true
-
-      - name: Publier les prébuilds de la release
+      - name: Publish the release prebuilds
         if: startsWith(github.ref, 'refs/tags/')
         uses: svenstaro/upload-release-action@v2
         with:

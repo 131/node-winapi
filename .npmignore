@@ -6,4 +6,3 @@
 .git*
 make*
 .eslint*
-*.gyp

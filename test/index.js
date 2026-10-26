@@ -8,6 +8,7 @@ const winapi = require('../');
 
 
 const isContainer = (os.userInfo().username == 'ContainerAdministrator');
+const interactive = process.env.WINAPI_INTERACTIVE_TESTS === '1' && !isContainer;
 
 describe("Initial test suite", function(){
 
@@ -19,7 +20,7 @@ describe("Initial test suite", function(){
   });
 
 
-  it("Should measure 1s of inactity", function(done){
+  if(interactive) it("Should measure 1s of inactity", function(done){
 
       var start = winapi.GetLastInputInfo();
       console.log("DONT MOVE");
@@ -33,7 +34,7 @@ describe("Initial test suite", function(){
   });
 
 
-  if(!isContainer) it("Should measure actity", function(done){
+  if(interactive) it("Should measure actity", function(done){
     this.timeout(5000);
 
     var start = winapi.GetLastInputInfo();
@@ -56,7 +57,7 @@ describe("Initial test suite", function(){
   });
 
 
-  if(!isContainer) it("Last idle Time should be recent", function(){
+  if(interactive) it("Last idle Time should be recent", function(){
       var since = winapi.getIdleTime();
       console.log("System idle since ", since/1000);
       expect(since < 2000).to.be.ok();
