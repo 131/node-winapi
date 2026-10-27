@@ -84,7 +84,9 @@ Janus must reload its configuration after a preset is created or changed.
 
 `workflow_dispatch` produces a signed artifact without publishing npm or a
 GitHub release. A `v<package.json version>` tag additionally publishes npm
-(repository secret `NPM_TOKEN`) and the executable/prebuild archive to GitHub.
+through OIDC trusted publishing and the executable/prebuild archive to GitHub.
+Configure the npm trusted publisher for `131/node-winapi`, workflow `publish.yml`;
+no npm token is required.
 No version is bumped by the workflow.
 
 For local signing, use `SIGNING_SERVER=… bash make --sign`. An explicit environment
